@@ -1,4 +1,8 @@
 [versions]
+# Minecraft expectations
+gson = "2.8.0"
+guava = "21.0"
+
 # Annotations
 findbugs = "3.0.2"
 
@@ -7,6 +11,10 @@ spotless = "8.12.0"
 publish = "0.33.0"
 
 [libraries]
+# Minecraft expectations
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
+
 # Annotations
 findbugs = { group = "com.google.code.findbugs", name = "jsr305", version.ref = "findbugs" }
 
