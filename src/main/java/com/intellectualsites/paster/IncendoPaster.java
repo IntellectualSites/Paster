@@ -56,7 +56,7 @@ public class IncendoPaster {
      * Valid paste applications
      */
     public static final Collection<String> VALID_APPLICATIONS =
-            Arrays.asList("plotsquared", "fastasyncworldedit", "incendopermissions", "kvantum");
+            Arrays.asList("plotsquared", "fastasyncworldedit", "fastasyncvoxelsniper", "incendopermissions", "kvantum");
 
     private final Collection<PasteFile> files = new ArrayList<>();
     private final String pasteApplication;
@@ -101,7 +101,36 @@ public class IncendoPaster {
      */
     public static String debugPaste(@Nonnull File logFile, @Nullable String debugInfo, @Nullable List<File> extraFiles)
             throws IOException {
-        final IncendoPaster incendoPaster = new IncendoPaster("fastasyncworldedit");
+        return createDebugPaste("fastasyncworldedit", logFile, debugInfo, extraFiles);
+    }
+
+    /**
+     * Automatically create a new debugpaste for the given application and upload it. Returns the URL.
+     *
+     * @param pasteApplication the application that is sending the paste, one of {@link #VALID_APPLICATIONS}
+     * @param logFile          the log file
+     * @param debugInfo        extra implementation-specific information
+     * @param extraFiles       extra files to be added to the paste
+     * @return URL of the paste
+     * @throws IOException if upload failed
+     * @since TODO
+     */
+    public static String debugPaste(
+            @Nonnull String pasteApplication,
+            @Nonnull File logFile,
+            @Nullable String debugInfo,
+            @Nullable File... extraFiles
+    ) throws IOException {
+        return createDebugPaste(pasteApplication, logFile, debugInfo, extraFiles == null ? null : Arrays.asList(extraFiles));
+    }
+
+    private static String createDebugPaste(
+            final String pasteApplication,
+            final File logFile,
+            final String debugInfo,
+            final List<File> extraFiles
+    ) throws IOException {
+        final IncendoPaster incendoPaster = new IncendoPaster(pasteApplication);
 
         StringBuilder b = new StringBuilder();
         b.append(
