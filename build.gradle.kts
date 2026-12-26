@@ -1,29 +1,13 @@
-import com.diffplug.gradle.spotless.SpotlessPlugin
-import com.vanniktech.maven.publish.SonatypeHost
-import java.net.URI
-
 plugins {
-    java
     `java-library`
     signing
 
     alias(libs.plugins.spotless)
     alias(libs.plugins.publish)
-
-    idea
-    eclipse
 }
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(17))
-}
-
-tasks.compileJava.configure {
-    options.release.set(11)
-}
-
-configurations.all {
-    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 17)
 }
 
 group = "com.intellectualsites.paster"
@@ -42,30 +26,32 @@ dependencies {
 spotless {
     java {
         licenseHeaderFile(rootProject.file("HEADER.txt"))
-        target("**/*.java")
+        target("src/**/*.java")
+        endWithNewline()
+        trimTrailingWhitespace()
+        removeUnusedImports()
     }
 }
 
 tasks {
+    compileJava {
+        options.encoding = "UTF-8"
+        options.release.set(17)
+    }
 
     javadoc {
         val opt = options as StandardJavadocDocletOptions
         opt.links("https://javadoc.io/doc/com.google.code.findbugs/jsr305/3.0.2/")
         opt.noTimestamp()
     }
-
-    withType<AbstractArchiveTask>().configureEach {
-        isPreserveFileTimestamps = false
-        isReproducibleFileOrder = true
-    }
 }
 
 signing {
     if (!project.hasProperty("skip.signing") && !version.toString().endsWith("-SNAPSHOT")) {
-        val signingKey: String? by project
-        val signingPassword: String? by project
-        useInMemoryPgpKeys(signingKey, signingPassword)
-        signing.isRequired
+        useInMemoryPgpKeys(
+                providers.gradleProperty("signingKey").orNull,
+                providers.gradleProperty("signingPassword").orNull
+        )
         sign(publishing.publications)
     }
 }
@@ -78,7 +64,6 @@ mavenPublishing {
     )
 
     pom {
-
         name.set(project.name)
         description.set("A library focused on collecting and assembling debug data provided from the jvm as json.")
         url.set("https://github.com/IntellectualSites/Paster")
@@ -125,11 +110,11 @@ mavenPublishing {
             tag.set("${project.version}")
         }
 
-        issueManagement{
+        issueManagement {
             system.set("GitHub")
             url.set("https://github.com/IntellectualSites/Paster/issues")
         }
-
-        publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL)
     }
+
+    publishToMavenCentral()
 }

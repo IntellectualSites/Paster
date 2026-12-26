@@ -9,7 +9,8 @@
     "guava",
     "com.google.guava:guava",
     "com.google.code.gson:gson",
-    "gson"
+    "gson",
+    "java-jdk"
   ],
   "labels": [
     "Renovate"
