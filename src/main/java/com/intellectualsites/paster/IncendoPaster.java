@@ -42,12 +42,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @SuppressWarnings("unused")
 public class IncendoPaster {
@@ -75,6 +78,17 @@ public class IncendoPaster {
 
     private static final Pattern IPV4 = Pattern.compile(
             "\\b(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\b"
+    );
+    // Java versions with four numbers, such as 17.0.18.1, look like an IP address
+    private static final Pattern JAVA_VERSION_OR_IPV4 = Pattern.compile(
+            "(?<![\\w./])(" + Stream.of("java.version", "java.vm.version", "java.vendor.version")
+                    .map(System::getProperty)
+                    .filter(version -> version != null && IPV4.matcher(version).find())
+                    .distinct()
+                    // The longest one first, as they can start the same
+                    .sorted(Comparator.comparingInt(String::length).reversed())
+                    .map(Pattern::quote)
+                    .collect(Collectors.joining("|", "", "|(?!)")) + ")(?![\\w.])|" + IPV4.pattern()
     );
     private static final Pattern IPV6_CANDIDATE = Pattern.compile("(?<![\\w:.])(?:[0-9a-fA-F]{0,4}:){2,8}[0-9a-fA-F]{0,4}(?![\\w:])");
     private static final Pattern SECRET_VALUE = Pattern.compile(
@@ -299,7 +313,9 @@ public class IncendoPaster {
     }
 
     private static String cleanIPs(final String content) {
-        return IPV6_CANDIDATE.matcher(IPV4.matcher(content).replaceAll("*")).replaceAll(result -> {
+        final String withoutIPv4 = JAVA_VERSION_OR_IPV4.matcher(content)
+                .replaceAll(result -> result.group(1) != null ? Matcher.quoteReplacement(result.group(1)) : "*");
+        return IPV6_CANDIDATE.matcher(withoutIPv4).replaceAll(result -> {
             final String match = result.group();
             final boolean trailingColon = match.endsWith(":") && !match.endsWith("::");
             final String address = trailingColon ? match.substring(0, match.length() - 1) : match;
