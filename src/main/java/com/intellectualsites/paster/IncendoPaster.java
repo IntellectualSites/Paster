@@ -30,11 +30,13 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.RuntimeMXBean;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,19 +46,42 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @SuppressWarnings("unused")
 public class IncendoPaster {
 
     /**
+     * URL of the paste service. Can be changed using the system property {@code paster.url}, to test against a local server
+     */
+    private static final String SERVICE_URL = System.getProperty("paster.url", "https://athion.net/ISPaster")
+            .replaceAll("/+$", "");
+    /**
      * Upload service URL
      */
-    public static final String UPLOAD_PATH = "https://athion.net/ISPaster/paste/upload";
+    public static final String UPLOAD_PATH = SERVICE_URL + "/paste/upload";
     /**
      * Valid paste applications
      */
     public static final Collection<String> VALID_APPLICATIONS =
             Arrays.asList("plotsquared", "fastasyncworldedit", "fastasyncvoxelsniper", "incendopermissions", "kvantum");
+
+    /**
+     * Longer files are shortened to their first and last lines
+     */
+    private static final int FIRST_LINES = 500;
+    private static final int LAST_LINES = 1500;
+
+    private static final Pattern IPV4 = Pattern.compile(
+            "\\b(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\b"
+    );
+    // Also matches times such as 12:30:00, see isIPv6
+    private static final Pattern IPV6_CANDIDATE = Pattern.compile("(?<![\\w:.])(?:[0-9a-fA-F]{0,4}:){2,8}[0-9a-fA-F]{0,4}(?![\\w:])");
+    private static final Pattern SECRET_VALUE = Pattern.compile(
+            "((?:passw|pwd|secret|token|key|credential)[^=]*=).*",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL
+    );
 
     private final Collection<PasteFile> files = new ArrayList<>();
     private final String pasteApplication;
@@ -139,21 +164,7 @@ public class IncendoPaster {
         b.append("\n# Server Information\n");
         b.append(debugInfo);
         b.append("\n# YAY! Now, let's see what we can find in your JVM\n");
-        Runtime runtime = Runtime.getRuntime();
-        RuntimeMXBean rb = ManagementFactory.getRuntimeMXBean();
-        b.append("Uptime: ").append(TimeUnit.MINUTES.convert(rb.getUptime(), TimeUnit.MILLISECONDS)).append(" minutes")
-                .append('\n');
-        b.append("JVM Flags: ").append(rb.getInputArguments()).append('\n');
-        b.append("Free Memory: ").append(runtime.freeMemory() / 1024 / 1024).append(" MB").append('\n');
-        b.append("Max Memory: ").append(runtime.maxMemory() / 1024 / 1024).append(" MB").append('\n');
-        b.append("Total Memory: ").append(runtime.totalMemory() / 1024 / 1024).append(" MB").append('\n');
-        b.append("Available Processors: ").append(runtime.availableProcessors()).append('\n');
-        b.append("Java Name: ").append(rb.getVmName()).append('\n');
-        b.append("Java Version: '").append(System.getProperty("java.version")).append("'\n");
-        b.append("Java Vendor: '").append(System.getProperty("java.vendor")).append("'\n");
-        b.append("Operating System: '").append(System.getProperty("os.name")).append("'\n");
-        b.append("OS Version: ").append(System.getProperty("os.version")).append('\n');
-        b.append("OS Arch: ").append(System.getProperty("os.arch")).append('\n');
+        b.append(getSystemInformation());
         b.append("# Okay :D Great. The paste has been created successfully.");
         incendoPaster.addFile(new IncendoPaster.PasteFile("information", b.toString()));
 
@@ -184,10 +195,89 @@ public class IncendoPaster {
 
         if (jsonObject.has("created")) {
             final String pasteId = jsonObject.get("paste_id").getAsString();
-            return String.format("https://athion.net/ISPaster/paste/view/%s", pasteId);
+            return getViewUrl(pasteId);
         } else {
             throw new IOException(String.format("Failed to upload files: %s", jsonObject.get("response").getAsString()));
         }
+    }
+
+    /**
+     * Get the URL a paste can be viewed at
+     *
+     * @param pasteId the ID of the paste, as returned by the upload service
+     * @return URL of the paste
+     * @since TODO
+     */
+    public static String getViewUrl(@Nonnull String pasteId) {
+        return SERVICE_URL + "/paste/view/" + pasteId;
+    }
+
+    /**
+     * Get information about the JVM and the system it runs on, as "key: value" lines.
+     * Measuring the CPU load blocks the current thread for a quarter of a second.
+     *
+     * @return system information, ends with a line break
+     * @since TODO
+     */
+    public static String getSystemInformation() {
+        final StringBuilder b = new StringBuilder();
+        final Runtime runtime = Runtime.getRuntime();
+        final RuntimeMXBean rb = ManagementFactory.getRuntimeMXBean();
+        b.append("Uptime: ").append(TimeUnit.MINUTES.convert(rb.getUptime(), TimeUnit.MILLISECONDS)).append(" minutes\n");
+        b.append("JVM Flags: ").append(rb.getInputArguments().stream()
+                .map(flag -> cleanIPs(SECRET_VALUE.matcher(flag).replaceFirst("$1*")))
+                .collect(Collectors.toList())).append('\n');
+        b.append("Free Memory: ").append(toMegabytes(runtime.freeMemory())).append('\n');
+        b.append("Max Memory: ").append(toMegabytes(runtime.maxMemory())).append('\n');
+        b.append("Total Memory: ").append(toMegabytes(runtime.totalMemory())).append('\n');
+        b.append("Garbage Collectors: ").append(ManagementFactory.getGarbageCollectorMXBeans().stream()
+                .map(IncendoPaster::describe)
+                .collect(Collectors.joining(", "))).append('\n');
+        b.append("Available Processors: ").append(runtime.availableProcessors()).append('\n');
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean) {
+            appendUsage(b, (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean());
+        }
+        final File directory = new File("").getAbsoluteFile();
+        b.append("Disk Space: ").append(toMegabytes(directory.getUsableSpace())).append(" free of ")
+                .append(toMegabytes(directory.getTotalSpace())).append('\n');
+        b.append("Java Name: ").append(rb.getVmName()).append('\n');
+        b.append("Java Version: '").append(System.getProperty("java.version")).append("'\n");
+        b.append("Java Vendor: '").append(System.getProperty("java.vendor")).append("'\n");
+        b.append("Default Locale: ").append(Locale.getDefault()).append('\n');
+        b.append("Default Charset: ").append(Charset.defaultCharset()).append('\n');
+        b.append("Operating System: '").append(System.getProperty("os.name")).append("'\n");
+        b.append("OS Version: ").append(System.getProperty("os.version")).append('\n');
+        b.append("OS Arch: ").append(System.getProperty("os.arch")).append('\n');
+        return b.toString();
+    }
+
+    private static void appendUsage(final StringBuilder b, final com.sun.management.OperatingSystemMXBean os) {
+        // The load is measured between two calls, the first one has nothing to compare with
+        os.getCpuLoad();
+        os.getProcessCpuLoad();
+        try {
+            Thread.sleep(250);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        b.append("System CPU Load: ").append(toPercent(os.getCpuLoad())).append('\n');
+        b.append("Server CPU Load: ").append(toPercent(os.getProcessCpuLoad())).append('\n');
+        b.append("Physical Memory: ").append(toMegabytes(os.getFreeMemorySize())).append(" free of ")
+                .append(toMegabytes(os.getTotalMemorySize())).append('\n');
+        b.append("Swap: ").append(toMegabytes(os.getFreeSwapSpaceSize())).append(" free of ")
+                .append(toMegabytes(os.getTotalSwapSpaceSize())).append('\n');
+    }
+
+    private static String describe(final GarbageCollectorMXBean collector) {
+        return collector.getName() + " (" + collector.getCollectionCount() + " runs, " + collector.getCollectionTime() + " ms)";
+    }
+
+    private static String toMegabytes(final long bytes) {
+        return bytes / 1024 / 1024 + " MB";
+    }
+
+    private static String toPercent(final double load) {
+        return load < 0 ? "unknown" : Math.round(load * 100) + " %";
     }
 
     private static String readFile(final File file, boolean cleanIPs) throws IOException {
@@ -199,17 +289,30 @@ public class IncendoPaster {
                 lines.add(line);
             }
         }
-        for (int i = Math.max(0, lines.size() - 1000); i < lines.size(); i++) {
+        final int skipped = lines.size() - FIRST_LINES - LAST_LINES;
+        for (int i = 0; i < lines.size(); i++) {
+            if (skipped > 0 && i == FIRST_LINES) {
+                content.append("# ... ").append(skipped).append(" lines skipped ...\n");
+                i += skipped;
+            }
             content.append(lines.get(i)).append("\n");
         }
-        String contentStr = content.toString();
-        if (cleanIPs) {
-            contentStr = contentStr.replaceAll(
-                    "\\b(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\b",
-                    "*"
-            );
-        }
-        return contentStr;
+        return cleanIPs ? cleanIPs(content.toString()) : content.toString();
+    }
+
+    private static String cleanIPs(final String content) {
+        return IPV6_CANDIDATE.matcher(IPV4.matcher(content).replaceAll("*")).replaceAll(result -> {
+            final String match = result.group();
+            // The colon behind an address, as in "2001:db8::1: Disconnected", isn't part of it
+            final boolean trailingColon = match.endsWith(":") && !match.endsWith("::");
+            final String address = trailingColon ? match.substring(0, match.length() - 1) : match;
+            return isIPv6(address) ? trailingColon ? "*:" : "*" : match;
+        });
+    }
+
+    private static boolean isIPv6(final String address) {
+        return address.chars().anyMatch(Character::isDigit)
+                && (address.contains("::") || address.split(":").length == 8);
     }
 
     /**
