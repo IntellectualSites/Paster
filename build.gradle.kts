@@ -11,7 +11,7 @@ java {
 }
 
 group = "com.intellectualsites.paster"
-version = "1.1.8-SNAPSHOT"
+version = "1.1.8"
 
 repositories {
     mavenCentral()

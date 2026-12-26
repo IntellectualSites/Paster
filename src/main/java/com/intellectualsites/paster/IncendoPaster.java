@@ -76,7 +76,6 @@ public class IncendoPaster {
     private static final Pattern IPV4 = Pattern.compile(
             "\\b(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\.(1?[0-9]{1,2}|2[0-4][0-9]|25[0-5])\\b"
     );
-    // Also matches times such as 12:30:00, see isIPv6
     private static final Pattern IPV6_CANDIDATE = Pattern.compile("(?<![\\w:.])(?:[0-9a-fA-F]{0,4}:){2,8}[0-9a-fA-F]{0,4}(?![\\w:])");
     private static final Pattern SECRET_VALUE = Pattern.compile(
             "((?:passw|pwd|secret|token|key|credential)[^=]*=).*",
@@ -138,7 +137,7 @@ public class IncendoPaster {
      * @param extraFiles       extra files to be added to the paste
      * @return URL of the paste
      * @throws IOException if upload failed
-     * @since TODO
+     * @since 1.1.8
      */
     public static String debugPaste(
             @Nonnull String pasteApplication,
@@ -206,7 +205,7 @@ public class IncendoPaster {
      *
      * @param pasteId the ID of the paste, as returned by the upload service
      * @return URL of the paste
-     * @since TODO
+     * @since 1.1.8
      */
     public static String getViewUrl(@Nonnull String pasteId) {
         return SERVICE_URL + "/paste/view/" + pasteId;
@@ -217,7 +216,7 @@ public class IncendoPaster {
      * Measuring the CPU load blocks the current thread for a quarter of a second.
      *
      * @return system information, ends with a line break
-     * @since TODO
+     * @since 1.1.8
      */
     public static String getSystemInformation() {
         final StringBuilder b = new StringBuilder();
@@ -252,7 +251,6 @@ public class IncendoPaster {
     }
 
     private static void appendUsage(final StringBuilder b, final com.sun.management.OperatingSystemMXBean os) {
-        // The load is measured between two calls, the first one has nothing to compare with
         os.getCpuLoad();
         os.getProcessCpuLoad();
         try {
@@ -303,7 +301,6 @@ public class IncendoPaster {
     private static String cleanIPs(final String content) {
         return IPV6_CANDIDATE.matcher(IPV4.matcher(content).replaceAll("*")).replaceAll(result -> {
             final String match = result.group();
-            // The colon behind an address, as in "2001:db8::1: Disconnected", isn't part of it
             final boolean trailingColon = match.endsWith(":") && !match.endsWith("::");
             final String address = trailingColon ? match.substring(0, match.length() - 1) : match;
             return isIPv6(address) ? trailingColon ? "*:" : "*" : match;
